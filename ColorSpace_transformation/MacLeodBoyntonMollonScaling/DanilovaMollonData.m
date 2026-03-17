@@ -29,7 +29,7 @@ load T_xyzJuddVos
 T_cones_dm_unscaled = SplineCmf(S_cones_sp,T_cones_sp,S);
 T_XYZ_dm = SplineCmf(S_xyzJuddVos,T_xyzJuddVos,S);
 T_Y_dm = T_XYZ_dm(2,:);
-[~, factorsLMS_dm] = LMSToMacBoyn([],T_cones_dm_unscaled,T_Y_dm,1);
+[~, factorsLMS_dm] = LMSToMacBoyn([],T_cones_dm_unscaled,T_Y_dm);
 T_cones_dm = diag(factorsLMS_dm)*T_cones_dm_unscaled;
 M_LMSToXYZ_dm = (T_cones_dm'\T_XYZ_dm')';
 if (sum(abs(T_cones_dm(1,:) + T_cones_dm(2,:) - T_Y_dm)) > 1e-10)
@@ -291,8 +291,8 @@ set(gcf,'Unit','Normalized','Position',[0, 0, 1,0.3]);
 %
 % Get calibration info as we need this to define RGB and
 % the Wishart space (which depends on monitor gamut).
-calPath = getpref('BrainardLabToolbox','CalDataFolder');
-monInfoName = 'Transformation_btw_color_spaces.mat';
+calPath = getpref('ColorEllipsoids','CalDataFolder');
+monInfoName = 'Transformation_btw_color_spaces_02242025.mat'; 
 monData = load(fullfile(calPath,monInfoName));
 
 % Obtain transformation matrix from RGB to Wishart.
@@ -436,77 +436,155 @@ set(gcf, 'PaperUnits', 'inches', 'PaperSize', [30, 10]);
 %saveas(gcf,fullfile(outputDir,'DanilovaMollonEllipses_wGamut.pdf'),'pdf');
 
 %% load WPPM ellipses
-subN = '11';
+subN = '10';
+
+% Paths for input data and output figures
 dataPath = fullfile(getpref('ColorEllipsoids','ELPSAnalysis'), ...
-    sprintf('Experiment_DataFiles/pilot2/sub%s/fits/output_ellipses', subN));
+    sprintf('Experiment_DataFiles/pilot2/sub%s/fits/output_data_no_classobjects', subN));
+
 outputFigPath = fullfile(getpref('ColorEllipsoids','ELPSAnalysis'), ...
     sprintf('Experiment_FigFiles/pilot2/sub%s/DanilovaMollon_ellipses', subN));
+
+% Create output directory if it does not exist
 if ~exist(outputFigPath, 'dir')
     mkdir(outputFigPath);
 end
-ell_filename = sprintf('ellParams_Fitted_ColorDiscrimination_4dExpt_Isoluminant plane_sub%s_decayRate0.5_nBasisDeg5.xlsx', subN);
+
+% CSV file containing threshold ellipses
+ell_filename = sprintf('Thres_ellipses_sub%s_grid5.csv', subN);
+
+% Their ellipses are scaled by 4×; we apply a smaller scaling factor
 ell_scaler = 1.5;
 
-% Construct full path
+% Full path to CSV file
 full_path = fullfile(dataPath, ell_filename);
 
-% Read Excel file into numeric matrix
-ell_matrix = readmatrix(full_path);  % Automatically skips headers
+% Open file for reading
+fid = fopen(full_path, 'r');
+assert(fid ~= -1, 'Could not open file.');
 
-nEll = size(ell_matrix, 1);
-ellContour_grid_W = NaN(nEll, 2, ell_pts);
-ellContour_grid_M = NaN(nEll, 3, ell_pts);
+% Read header (column names)
+header_line = fgetl(fid);                  % first line contains column headers
+headers = strsplit(header_line, ',');      % split header into column names
+
+% Read all remaining rows as raw strings
+% Each row contains quoted fields (since entries include commas)
+lines = textscan(fid, '%s', 'Delimiter', '\n', 'Whitespace', '');
+fclose(fid);
+lines = lines{1};
+
+% Number of rows (reference locations) and columns (ref + ellipses)
+nRows = numel(lines);
+nCols = numel(headers);
+
+% Initialize storage
+data_cells = cell(nRows, nCols);       % raw string entries for each cell
+grid_ref   = NaN(nRows, 2);            % reference color coordinates (x,y)
+ell_matrix = NaN(nRows, nCols-1, 2, 2);% covariance matrices per row & column
+
+% Parse each row
+for i = 1:nRows
+    
+    % Extract all quoted fields in the row
+    % Each field corresponds to one CSV column
+    tokens = regexp(lines{i}, '"([^"]*)"', 'tokens');
+    tokens = [tokens{:}];   % flatten cell array
+    
+    % Sanity check: number of fields must match number of headers
+    if numel(tokens) ~= nCols
+        error('Row %d has %d fields, expected %d.', i, numel(tokens), nCols);
+    end
+    
+    % Store raw strings
+    data_cells(i, :) = tokens;
+    
+    % Parse first column: reference color (stored as "x,y")
+    grid_ref(i,:) = sscanf(data_cells{i,1}, '%f,%f').';
+    
+    % Parse remaining columns: 2×2 covariance matrices
+    % Each entry has format: [[a,b],[c,d]]
+    for j = 2:nCols
+        vals = sscanf(data_cells{i,j}, '[[%f,%f],[%f,%f]]');
+        
+        % Store as 2×2 matrix
+        ell_matrix(i,j-1,:,:) = [vals(1), vals(2); vals(3), vals(4)];
+    end
+end
+
+%%
+nEll = size(ell_matrix, 1);  % number of reference locations (e.g., 5 x 5 grid = 25)
+nSets = size(ell_matrix, 2); % number of ellipse sets (original fit + bootstrap fits)
+
+% Initialize storage
+ellContour_grid_M = NaN(nEll, nSets, 3, ell_pts);  % ellipse contours in scaled MacLeod-Boynton space
+ellContour_grid_M_95CI = NaN(nEll, 2, 2, ell_pts); % placeholder for 95% CI contours in lsY
+nSets_95CI = (nSets - 1) * 0.95 + 1;               % number of top-ranked sets retained for 95% CI
+                                                   % (+1 includes the original fit)
+
+% Loop over reference locations
 for n = 1:nEll
-    rotMat_n = [cosd(ell_matrix(n,end)), -sind(ell_matrix(n,end)); ...
-                sind(ell_matrix(n,end)), cosd(ell_matrix(n,end))];
-    stretchMat_n = [ell_matrix(n,3)^2, 0;...
-                    0, ell_matrix(n,4)^2];
-    covMat_n = rotMat_n * stretchMat_n * rotMat_n';
+    % Loop over ellipse sets (original fit + bootstrap fits)
+    for m = 1:nSets
+        covMat_n = squeeze(ell_matrix(n,m,:,:));
+    
+        % Generate ellipse contour in W space by transforming a unit circle
+        ellContour_grid_W_n = sqrtm(covMat_n) * (ell_scaler .* circle) + grid_ref(n,:)';
+        ellContour_grid_W_n_ext = [ellContour_grid_W_n; ones(1,ell_pts)];
+    
+        % Transform contour from W space to monitor RGB coordinates
+        RGB_ell_us = M_WD2ToRGB_us * ellContour_grid_W_n_ext;
+        RGB_ref_us = M_WD2ToRGB_us * [grid_ref(n,:)'; 1];
+        
+        % Convert RGB to LMS under our calibration
+        LMS_ell_us = M_RGBToLMS_us * RGB_ell_us;
+        
+        % Express contour as LMS increments relative to the adapting point
+        LMSInc_ell_us = LMS_ell_us - adaptLMS_us;
+        
+        % Convert LMS increments to DKL coordinates under our calibration
+        DKL_ell_us = M_ConeIncToDKL_us * LMSInc_ell_us;
+        
+        % Convert DKL coordinates into LMS increments under Danilova-Mollon calibration
+        LMSInc_ell_dm = M_DKLToConeInc_dm * DKL_ell_us;
+        
+        % Recover absolute LMS values under Danilova-Mollon calibration
+        LMS_ell_dm = LMSInc_ell_dm + adaptLMS_dm;
+        
+        % Convert LMS to MacLeod-Boynton coordinates
+        lsY_ell_dm = LMSToMacBoyn(LMS_ell_dm, T_cones_dm, T_Y_dm, 1);
+        
+        % Apply scaling used in the Danilova-Mollon plotting convention
+        lsY_ell_dms = lsYScaleMatrix_dm * lsY_ell_dm;
+    
+        % Store transformed ellipse contour
+        ellContour_grid_M(n,m,:,:) = lsY_ell_dms;
+    end
 
-    % Transform unit circle into ellipse using Cholesky or sqrtm
-    ellContour_grid_W_n = sqrtm(covMat_n) * (ell_scaler.*circle) + ell_matrix(n,1:2)';
-    ellContour_grid_W(n,:,:) = ellContour_grid_W_n;
-    ellContour_grid_W_n_ext = [ellContour_grid_W_n; ones(1,ell_pts)];
+    % Compute confidence interval across bootstrap contours
+    % Bootstrap fits are ranked from highest to lowest normalized
+    % Bures similarity, so we retain the top 95% of the ranked sets
+    [contour_outer, contour_inner] = ...
+        contour_union_intersection(permute(squeeze(ellContour_grid_M(n,1:nSets_95CI,1:2,:)), [3,2,1]));
 
-    % W_us -> RGB_us
-    RGB_ell_us = M_WD2ToRGB_us * ellContour_grid_W_n_ext;
-    RGB_ref_us = M_WD2ToRGB_us * [ell_matrix(n,1:2)';1];
-    
-    % RGB_us -> LMS_us 
-    LMS_ell_us = M_RGBToLMS_us * RGB_ell_us;
-    
-    % LMS_us -> LMSInc_us
-    LMSInc_ell_us = LMS_ell_us - adaptLMS_us;
-    
-    % LMSInc_us -> DKL_us
-    DKL_ell_us = M_ConeIncToDKL_us * LMSInc_ell_us;
-    
-    % DKL_us -> LMSInc_dm
-    LMSInc_ell_dm = M_DKLToConeInc_dm * DKL_ell_us;
-    
-    % LMSInc_dm -> LMS_dm
-    LMS_ell_dm = LMSInc_ell_dm + adaptLMS_dm;
-    
-    % LMS_dm -> MacBoyn_dm
-    lsY_ell_dm = LMSToMacBoyn(LMS_ell_dm, T_cones_dm, T_Y_dm, 1);
-    
-    % MacBoyn_dm -> MacBoyn_dms
-    lsY_ell_dms = lsYScaleMatrix_dm * lsY_ell_dm;
+    % Plot the contour from the original fit
+    plot(ax(3), squeeze(ellContour_grid_M(n,1,1,:)), squeeze(ellContour_grid_M(n,1,2,:)), ...
+        '-', 'Color', [RGB_ref_us; 1], 'LineWidth', 1);
 
-    ellContour_grid_M(n,:,:) = lsY_ell_dms;
-
-    plot(ax(3), lsY_ell_dms(1,:), lsY_ell_dms(2,:), '-', 'Color', [RGB_ref_us; 0.75],...
-        'LineWidth',2);
+    % Plot the CI band as the region between the outer and inner contours
+    CI_band = subtract(contour_outer, contour_inner);
+    plot(CI_band, 'FaceColor', RGB_ref_us, 'FaceAlpha', 0.7, 'EdgeColor', 'none');
 end
-%add major axis
-% Plot this ellpise
+
+% Add major axes from Danilova-Mollon ellipses
 for i = 1:height(ellipseDataTable)
-    major_axis_i = ellipseAxis1(i,end).*[cosd(ellipseAngle(i,end)), -sind(ellipseAngle(i,end)); ...
-                    sind(ellipseAngle(i,end)), cosd(ellipseAngle(i,end))] * [1,-1; 0,0];
-    plot(ax(3),refLCoords(i) + scaler_vis(end).*major_axis_i(1,:),...
-        refSCoords(i) + scaler_vis(end).*major_axis_i(2,:),...
-        'r', 'LineWidth', 1.5);
+    major_axis_i = ellipseAxis1(i,end) .* ...
+        [cosd(ellipseAngle(i,end)), -sind(ellipseAngle(i,end)); ...
+         sind(ellipseAngle(i,end)),  cosd(ellipseAngle(i,end))] * [1,-1; 0,0];
+
+    plot(ax(3), refLCoords(i) + scaler_vis(end) .* major_axis_i(1,:), ...
+        refSCoords(i) + scaler_vis(end) .* major_axis_i(2,:), ...
+        'k', 'LineWidth', 1.5);
 end
-print(gcf,fullfile(outputFigPath,sprintf('DanilovaMollonEllipses_sub%s.pdf', subN)), '-dpdf', '-painters');
 
-
+% Save figure
+print(gcf, fullfile(outputFigPath, sprintf('DanilovaMollonEllipses_sub%s.pdf', subN)), '-dpdf', '-painters');

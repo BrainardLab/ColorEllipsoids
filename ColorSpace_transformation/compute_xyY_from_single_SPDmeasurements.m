@@ -53,7 +53,7 @@ clear all; close all; clc
 %   - 'cubicroom'  : the textured cubic-room surfaces (dimmer than background)
 %
 % Choose the stimulus context to calibrate / generate CCTs for
-context = 'cubicroom';   % Options: 'cubicroom' or 'background'
+context = 'background';   % Options: 'cubicroom' or 'background'
 
 % Map context -> (calibration date, calibration condition string)
 switch context
@@ -337,12 +337,62 @@ end
 % predicted vs measured chromaticities, compute geodesic distances, choose
 % a subset of adaptation conditions).
 % -------------------------------------------------------------------------
-rgb_str      = arrayfun(@(k) sprintf('[%0.6f %0.6f %0.6f]', slc_rgb_all(k,:)),      (1:nCCT)', 'UniformOutput', false);
+flag_overwrite_rgb = true;
+% -------------------------------------------------------------------------
+% Optional: override predicted RGB with hand-picked RGB values.
+%
+% The RGB values predicted from the target xyY/CCT do not always reproduce the
+% target chromaticity/luminance perfectly due to calibration / measurement
+% imperfections. When `flag_overwrite_rgb` is enabled, we replace the predicted
+% RGBs with empirically selected RGBs whose *measured* xyY is closest to the
+% desired target xyY.
+%
+% Notes:
+% - The override tables below are intentionally hard-coded: the RGBs were
+%   manually selected (from nearby nominal CCT entries) to best match the
+%   measured xyY targets for each context (`background` vs `cubicroom`).
+% - Disable `flag_overwrite_rgb` to use the model-predicted RGBs.
+% - Enable both `flag_overwrite_rgb` and `flag_output_csv` to export the
+%   override RGBs (and associated predicted/measured xyY) to CSV for use in
+%   the experiment.
+% -------------------------------------------------------------------------
+if flag_overwrite_rgb
+    if strcmp(context, 'cubicroom')
+        slc_rgb_all = [0.3783, 0.2916, 0.1825; %4800 
+                       0.3698, 0.2928, 0.1928; %4950
+                       0.3571, 0.2946, 0.2095; %5200
+                       0.3397, 0.2966, 0.2347; %5600
+                       0.3251, 0.2979, 0.2582; %6000
+                       0.3127, 0.2988, 0.2800; %6400
+                       0.3072, 0.2991, 0.2902; %6600
+                       0.3022, 0.2993, 0.3001; %6800 (matched with target CCT)
+                       0.2852, 0.2997, 0.3358; %7600
+                       0.2693, 0.2995, 0.3731; %8600 (matched)
+                       0.2517, 0.2985, 0.4196; %10200
+                       0.2404, 0.2975, 0.4527; %11700
+                       0.2357, 0.2969, 0.4673];%12500
+    elseif strcmp(context, 'background')
+        slc_rgb_all = [0.7773, 0.5979, 0.3674; %4550
+                       0.7622, 0.6004, 0.3853; %4675
+                       0.7246, 0.6060, 0.4340; %5025
+                       0.6829, 0.6111, 0.4960; %5500 (matched)
+                       0.6574, 0.6135, 0.5384; %5850
+                       0.6327, 0.6153, 0.5836; %6250
+                       0.6191, 0.6160, 0.6101; %6500 (matched)
+                       0.6045, 0.6166, 0.6402; %6800 (matched)
+                       0.5741, 0.6170, 0.7080; %7550 (matched)
+                       0.5425, 0.6163, 0.7873; %8600 (matched)
+                       0.5059, 0.6136, 0.8910; %10400 (matched)
+                       0.4843, 0.6111, 0.9593; %12000 (matched)
+                       0.4740, 0.6096, 0.9938];%13000 (matched)
+    end
+end
+rgb_str = arrayfun(@(k) sprintf('[%0.6f %0.6f %0.6f]', slc_rgb_all(k,:)), (1:nCCT)', 'UniformOutput', false);
 pred_xyY_str = arrayfun(@(k) sprintf('[%0.6f %0.6f %0.6f]', slc_pred_xyY_all(k,:)), (1:nCCT)', 'UniformOutput', false);
 meas_xyY_str = arrayfun(@(k) sprintf('[%0.6f %0.6f %0.6f]', slc_meas_xyY_all(k,:)), (1:nCCT)', 'UniformOutput', false);
 
-flag_output_csv = false;
-if flag_output_csv
+flag_output_csv = true;
+if flag_overwrite_rgb && flag_output_csv
     T = table(slc_CCT(:), rgb_str, pred_xyY_str, meas_xyY_str, ...
         'VariableNames', {'CCT_K','linear_rgb','predicted_xyY','measured_xyY'});
     out_csv = fullfile(cal_path, sprintf('single_measurements_SPD/%s_CCT_rgb_pred_meas_xyY.csv', context));
