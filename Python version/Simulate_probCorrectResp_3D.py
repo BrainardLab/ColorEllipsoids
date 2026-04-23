@@ -12,14 +12,13 @@ import sys
 import os
 from dataclasses import replace
 import dill as pickled
-sys.path.append('/Users/fangfang/Documents/MATLAB/projects/ColorEllipsoids/Python version/')
-from analysis.trial_placement import StimConfig, TrialPlacement_RGB_gridRef_gtCIE
+sys.path.append("/Users/fangfang/Documents/MATLAB/projects/ellipsoids/ellipsoids")
+from analysis.color_thres import color_thresholds
+from analysis.trial_placement import StimConfig_RGBslices, TrialPlacement_RGB_gridRef_gtCIE
 from analysis.simulations_CIELab import SimThresCIELab
 from plotting.trial_placement_nonadaptive_plotting import TrialPlacementVisualization,\
         PlotWeibullPMFSettings, Plot3DSampledCompSettings
 from plotting.wishart_plotting import PlotSettingsBase
-sys.path.append("/Users/fangfang/Documents/MATLAB/projects/ellipsoids/ellipsoids")
-from analysis.color_thres import color_thresholds
 
 # Define base directories for saving figure and data files
 base_dir = '/Volumes/T9/Aguirre-Brainard Lab Dropbox/Fangfang Hong'
@@ -28,28 +27,32 @@ output_figDir = os.path.join(base_dir, 'ELPS_analysis','Simulation_FigFiles',
 output_fileDir = os.path.join(base_dir, 'ELPS_analysis','Simulation_DataFiles')
 
 #%% ---------------------- Set up simulation parameters ----------------------
+stim_dims = 3
 # Set the random seed for reproducibility
-rnd_seed = 0    
+rnd_seed = 0  
+jitter= 0.1
+num_grid_pts = 5
+nSims = 180  
 
 # Choose the color difference algorithm used for computing ΔE
 # Options: 'CIE1976', 'CIE1994', 'CIE2000'
 colordiff_alg = 'CIE1994' 
 
 # Initialize color_thresholds class to load ground-truth CIELab threshold data
-color_thres_data = color_thresholds(3, base_dir)
+color_thres_data = color_thresholds(stim_dims, base_dir)
 color_thres_data.load_CIE_data(CIE_version=colordiff_alg)
 
 #% ---------------------- Configure simulation settings ----------------------
 
 # Define the stimulus configuration
 # We're working in the full 3D RGB cube, with fixed reference locations
-stim_config = StimConfig(
+stim_config = StimConfig_RGBslices(
     fixed_plane='[]',  # No fixed color plane in 3D
     gt=colordiff_alg,  # Ground truth based on the selected ΔE method
-    fixed_ref=True,    # Use a fixed reference for all trials
-    M_RGBTo2DW=None,   # Not used in this simulation
-    M_2DWToRGB=None,   # Not used in this simulation
-    file_name=f'Isothreshold_ellipsoid_CIELABderived_{colordiff_alg}.pkl'  # File with GT thresholds
+    num_grid_pts=num_grid_pts,
+    random_seed=rnd_seed,
+    nSims=nSims,
+    random_jitter=jitter,
 )
 
 #%% ---------------------- Initialize simulation trials ----------------------
@@ -59,9 +62,9 @@ with open(color_thres_data.file_path_CIE_data, 'rb') as f:
     gt_CIE = pickle.load(f)
 
 # Set up the simulation with the given configuration and loaded GT data
-sim_trial = TrialPlacement_RGB_gridRef_gtCIE(
-    gt_CIE, config=stim_config, random_seed=rnd_seed
-)
+sim_trial = TrialPlacement_RGB_gridRef_gtCIE(gt_CIE, 
+                                             config=stim_config
+                                             )
 
 # Define the psychometric function (Weibull) parameters:
 # - alpha and beta determine the shape of the function

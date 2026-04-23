@@ -12,8 +12,9 @@ param.T_cones = T_cones;
 % save('T_cones.mat','T_cones');
 
 % Load in primaries for a monitor
-load B_monitor.mat
-B_monitor = SplineSpd(S_monitor,B_monitor,S);
+%load B_monitor.mat
+load B_monitor_dell_02242025.mat
+B_monitor = SplineSpd(Scolor,B_monitor,S);
 param.B_monitor = B_monitor;
 %size: 61 (sampled wavelengths) x 3 (primaries)
 % M_RGBToLMS = T_cones*B_monitor;

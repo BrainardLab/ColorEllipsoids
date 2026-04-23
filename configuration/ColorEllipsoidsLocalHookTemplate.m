@@ -41,13 +41,8 @@ else
 end
  
 %% Project prefs
-setpref(projectName,'LEDSpectraDir',fullfile(baseDir,'ELPS_materials','JandJProjector','LEDSpectrumMeasurements'));
-
 % Calibration
 setpref('BrainardLabToolbox','CalDataFolder',fullfile(baseDir,'ELPS_materials','Calibration'));
-
-% Data dir
-setpref(projectName,'TestDataFolder',fullfile(baseDir,'ELPS_datadev','TestData'));
 
 % Main experiment data dir (as of 10/14/22)
 setpref(projectName,'ELPSData',fullfile(baseDir,'ELPS_data'));

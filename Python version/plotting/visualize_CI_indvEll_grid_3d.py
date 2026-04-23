@@ -15,11 +15,11 @@ import sys
 import os
 import numpy as np
 from dataclasses import replace
-#sys.path.append('/Users/fangfang/Documents/MATLAB/projects/ColorEllipsoids/Python version/')
-sys.path.append("/Users/fh862-adm/Documents/GitHub/ColorEllipsoids/Python version")
+sys.path.append('/Users/fangfang/Documents/MATLAB/projects/ColorEllipsoids/Python version/')
+#sys.path.append("/Users/fh862-adm/Documents/GitHub/ColorEllipsoids/Python version")
 from analysis.utils_load import select_file_and_get_path
-#sys.path.append('/Users/fangfang/Documents/MATLAB/projects/ellipsoids/ellipsoids')
-sys.path.append("/Users/fh862-adm/Documents/GitHub/ellipsoids/ellipsoids")
+sys.path.append('/Users/fangfang/Documents/MATLAB/projects/ellipsoids/ellipsoids')
+#sys.path.append("/Users/fh862-adm/Documents/GitHub/ellipsoids/ellipsoids")
 from plotting.wishart_predictions_plotting import WishartPredictionsVisualization, Plot3DPredSettings
 from plotting.wishart_plotting import PlotSettingsBase 
 from analysis.conf_interval import find_inner_outer_contours_for_gridRefs
@@ -27,8 +27,8 @@ from analysis.ellipsoids_tools import slice_ellipsoid_byPlane, eig_to_covMat
 from analysis.ellipses_tools import fit_2d_isothreshold_contour, convert_2Dcov_to_points_on_ellipse
 
 #specify the file name
-#base_dir = '/Volumes/T9/Aguirre-Brainard Lab Dropbox/Fangfang Hong/ELPS_analysis/'
-baseDir = '/Users/fangfang/Aguirre-Brainard Lab Dropbox/Fangfang Hong/'
+base_dir = '/Volumes/T9/Aguirre-Brainard Lab Dropbox/Fangfang Hong/ELPS_analysis/'
+#baseDir = '/Users/fangfang/Aguirre-Brainard Lab Dropbox/Fangfang Hong/'
 COLOR_DIMENSION = 3
 
 #%%

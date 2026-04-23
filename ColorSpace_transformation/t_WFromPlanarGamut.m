@@ -7,17 +7,20 @@
 %% Initialize
 clear all; close all; clc
 flag_save_figures = false; 
-flag_save_data = true;
+flag_save_data = false;
 flag_addExpt_trials = false;
 flag_addCIE_predictions = false;
 
 %% Retrieve the correct calibration file
-whichCalFile = 'DELL_02242025_texture_right.mat';
+%'02242025': eLife paper
+%'10062025': first round of adaptation expt
+%'02012026': 3D data and 2nd round of adaptation expt
+calibration_date = '02242025';
+whichCalFile = sprintf('DELL_%s_texture_right.mat',calibration_date);%'DELL_02242025_texture_right.mat';
 whichCalNumber = 1;
 nDeviceBits = 14; %doesn't have to be the true color depth; we can go higher
 whichCones = 'ss2';
 cal_path = fullfile(getpref('ColorEllipsoids','ELPSMaterials'),'Calibration');
-%cal_path = '/Volumes/T9/Aguirre-Brainard Lab Dropbox/Fangfang Hong/ELPS_materials/Calibration/';
 cal = LoadCalFile(whichCalFile,whichCalNumber,cal_path);
 fig_output_path = fullfile(cal_path, 'Plots');
 % Ensure the output folder exists
@@ -84,6 +87,10 @@ M_LMSTORGB = inv(M_RGBToLMS);
 ambientLMS = SettingsToSensor(calObjCones,[0 0 0]');
 ambientXYZ = SettingsToSensor(calObjXYZ,[0 0 0']');
 
+% output monitors 
+B_monitor = calObjXYZ.cal.P_device;
+%save(sprintf('B_monitor_dell_%s.mat', calibration_date), 'B_monitor', 'Scolor');
+
 %% Compute the background, taking quantization into account
 % The calculations here account for display quantization.
 SPECIFIEDBG = false;
@@ -92,45 +99,11 @@ if (SPECIFIEDBG)
     bgXYZTarget = xyYToXYZ(bgxyYTarget);
     bgPrimary = SettingsToPrimary(calObjXYZ,SensorToSettings(calObjXYZ,bgXYZTarget));
 else
-    bgPrimary = SettingsToPrimary(calObjCones,PrimaryToSettings(calObjCones,[0.5 0.5 0.5]'));
+    bgPrimary = SettingsToPrimary(calObjCones,PrimaryToSettings(calObjCones,[0.5 0.5 0.5]')); 
 end
 bgXYZ = PrimaryToSensor(calObjXYZ,bgPrimary);
 bgxyY = XYZToxyY(bgXYZ);
 bgLMS = PrimaryToSensor(calObjCones,bgPrimary);
-
-%% Compute background xyY for various choices of  daylight CCT
-fprintf('\nComputing possible adapting backgrounds\n')
-load B_cieday.mat
-B_cieday = SplineSpd(S_cieday,B_cieday,Scolor);
-adaptingCCTs = [4000 6500 10000];
-for cct = 1:size(adaptingCCTs,2)
-    % Generate CIE daylight with specified correlated color temperature (CCT)
-    spdCCTs(:,cct) = GenerateCIEDay(adaptingCCTs(cct),B_cieday);
-
-    % Get XYZ and xyY
-    XYZCCTs(:,cct) = T_xyz*spdCCTs(:,cct);
-    xyYCCTs(:,cct) = XYZToxyY(XYZCCTs(:,cct));
-
-    % Swap in Y from the background.  Need to do this in chromaticity
-    xyYCCTs(3,cct)= bgxyY(3);
-    XYZCCTs(:,cct) = xyYToXYZ(xyYCCTs(:,cct));
-
-    % Get linear RGB.  I think, let's not quantize here and just get the continuous value
-    % in linear RGB.
-    cctPrimary(:,cct) = SensorToPrimary(calObjXYZ,XYZCCTs(:,cct));
-    LMSCCTs(:,cct) = PrimaryToSensor(calObjCones,cctPrimary(:,cct));
-
-    % Print out
-    fprintf('\tCCT: %d;\tlinear rgb; %0.3f; %0.3f; %0.3f;\txyY: %0.4f, %0.4f, %0.2f;\tLMS: %0.3f, %0.3f, %0.3f\n', ...
-        adaptingCCTs(cct), cctPrimary(1,cct), cctPrimary(2,cct), cctPrimary(3,cct), ...
-        xyYCCTs(1,cct), xyYCCTs(2,cct), xyYCCTs(3,cct), LMSCCTs(1,cct), LMSCCTs(2,cct), LMSCCTs(3,cct));
-end
-
-% Print basic info and report on monitor
-fprintf('\nCalibration file %s, calibration number %d, calibration date %s\n', ...
-    whichCalFile,whichCalNumber,calObjXYZ.cal.describe.date);
-fprintf('\nBackground x,y = %0.4f, %0.4f\n',bgxyY(1),bgxyY(2));
-fprintf('Background Y = %0.2f cd/m2, ambient %0.3f cd/m2\n',bgXYZ(2),ambientXYZ(2));
 
 %% Basic transformation matrices.  ComputeDKL_M() does the work.
 % Get matrix that transforms between incremental
@@ -483,133 +456,7 @@ assert(min(min(abs(ref_W_ext_check - ref_W_ext))) < 1e-6,...
 %add it to the rgb plot
 % scatter3(ax_rgb,ref_rgb_check(1,:), ref_rgb_check(2,:), ref_rgb_check(3,:), 'k+')
 
-%% compute CIELab ellipsoids at those locations
-if flag_addCIE_predictions
-    % Load in XYZ color matching functions
-    load T_xyzCIEPhys2.mat
-    T_xyz = SplineCmf(S_xyzCIEPhys2,T_xyzCIEPhys2,Scolor);
-    M_LMSToXYZ = ((T_cones)'\(T_xyz)')';
-    primary_monitor = calObjCones.cal.P_device;
-    param.T_cones = T_cones; 
-    param.B_monitor = primary_monitor;
-    param.M_LMSToXYZ = M_LMSToXYZ;
-    
-    % Define a neutral background RGB value for the simulations
-    stim.background_RGB    = ones(3,1).*0.5;
-    % Define angular sampling for simulating chromatic directions on a sphere
-    % Sample 17 directions along the XY plane (azimuthal)
-    stim.numDirPts_xy = 17; 
-    % Sample directions along Z (polar), fewer due to spherical geometry
-    stim.numDirPts_z  = ceil(stim.numDirPts_xy/2);
-    % Azimuthal angle, 0 to 360 degrees
-    stim.grid_theta   = linspace(0, 2*pi,stim.numDirPts_xy);
-    % Polar angle, 0 to 180 degrees
-    stim.grid_phi     = linspace(0, pi, stim.numDirPts_z); 
-    % Create a grid of angles, excluding the redundant final theta
-    [stim.grid_THETA, stim.grid_PHI] = meshgrid(stim.grid_theta(1:end-1), stim.grid_phi);
-    
-    % Calculate Cartesian coordinates for direction vectors on a unit sphere
-    stim.grid_x       = sin(stim.grid_PHI).*cos(stim.grid_THETA);
-    stim.grid_y       = sin(stim.grid_PHI).*sin(stim.grid_THETA);
-    stim.grid_z       = cos(stim.grid_PHI);
-    stim.grid_xyz     = cat(3, stim.grid_x, stim.grid_y, stim.grid_z);
-    stim.deltaE_1JND  = 1;
-    
-    %the raw isothreshold contour is very tiny, we can amplify it by 5 times
-    %for the purpose of visualization
-    results.ellipsoid_scaler = 2.5;
-    %make a finer grid for the direction (just for the purpose of
-    %visualization)
-    plt.nThetaEllipsoid    = 200;
-    plt.nPhiEllipsoid      = 100;
-    plt.circleIn3D         = UnitCircleGenerate_3D(plt.nThetaEllipsoid, ...
-        plt.nPhiEllipsoid);
-    
-    % Determine which color difference metric to use ('CIE1976', 'CIE94', 'CIEDE2000')
-    color_diff_alg = 'CIE2000'; % Specify the desired color difference algorithm
-    
-    % Create a string suffix based on the selected algorithm
-    if strcmp(color_diff_alg, 'CIE1976'); str_color_diff_alg = '';
-    else; str_color_diff_alg = ['_', color_diff_alg];
-    end
-    
-    %for each reference stimulus
-    for i = 1:size(ref_rgb,2)
-        disp(i)
-        %grab the reference stimulus's RGB
-        rgb_ref_i = squeeze(ref_rgb(:,i));
-        %convert it to Lab
-        [ref_Lab_i, ~, ~] = convert_rgb_lab(primary_monitor,...
-            stim.background_RGB, T_cones, M_LMSToXYZ, rgb_ref_i);
-        results.ref_Lab(i,:) = ref_Lab_i;
-        
-        %for each chromatic direction
-        for l = 1:stim.numDirPts_z
-            for m = 1:stim.numDirPts_xy-1
-                %determine the direction we are going 
-                vecDir = [stim.grid_x(l,m); stim.grid_y(l,m);...
-                          stim.grid_z(l,m)];
-    
-                %run fmincon to search for the magnitude of vector that
-                %leads to a pre-determined deltaE
-                results.opt_vecLen(i,l,m) = find_vecLen(...
-                    stim.background_RGB, rgb_ref_i, ref_Lab_i, ...
-                    vecDir, param, stim, color_diff_alg);
-            end
-        end
-    
-        %fit an ellipsoid
-        [results.fitEllipsoid(i,:,:), ...
-            results.fitEllipsoid_unscaled(i,:,:), ...
-            results.rgb_surface_scaled(i,:,:,:),...
-            results.rgb_surface_cov(i,:,:), ...
-            results.ellipsoidParams{i}] = ...
-            fit_3d_isothreshold_ellipsoid(rgb_ref_i, [],stim.grid_xyz, ...
-            'vecLength',squeeze(results.opt_vecLen(i,:,:)),...
-            'nThetaEllipsoid',plt.nThetaEllipsoid,...
-            'nPhiEllipsoid',plt.nPhiEllipsoid,...
-            'ellipsoid_scaler',results.ellipsoid_scaler);
-    
-        %add it to the plot
-        ell_i = squeeze(results.fitEllipsoid(i,:,:));
-        ell_i_x = reshape(ell_i(:,1), [plt.nPhiEllipsoid, plt.nThetaEllipsoid]);
-        ell_i_y = reshape(ell_i(:,2), [plt.nPhiEllipsoid, plt.nThetaEllipsoid]); 
-        ell_i_z = reshape(ell_i(:,3), [plt.nPhiEllipsoid, plt.nThetaEllipsoid]);
-    
-        %compute 2D intersectional contour
-        %Subtract the centroid to center the points
-        centered_points = corner_PointsRGB' - [0.5,0.5,0.5];
-        %Perform Singular Value Decomposition (SVD)
-        [~, ~, Vt] = svd(centered_points);
-        [results.sliced_ellipse_rgb(i,:,:), ~] = slice_ellipsoid_byPlane(rgb_ref_i,...
-            results.ellipsoidParams{i}{2}*results.ellipsoid_scaler,...
-            results.ellipsoidParams{i}{3},...
-            Vt(:,1),...
-            Vt(:,2));
-        %visualize the 3D ellipsoids on the RGB cube
-        surf(ax_rgb, ell_i_x, ell_i_y, ell_i_z,'FaceColor', rgb_ref_i,...
-            'EdgeColor','none','FaceAlpha', 0.4); hold on
-        %visualize the sliced ellipsoids by the plane
-        plot3(ax_rgb, squeeze(results.sliced_ellipse_rgb(i,1,:)), ...
-            squeeze(results.sliced_ellipse_rgb(i,2,:)),...
-            squeeze(results.sliced_ellipse_rgb(i,3,:)),...
-            'Color', [0,0,0],'LineWidth', 1); hold on
-    
-        %map it back to the dkl space
-        results.sliced_ellipse_2DW(i,:,:) = M_RGBTo2DW * squeeze(results.sliced_ellipse_rgb(i,:,:));
-        results.sliced_ellipse_dkl(i,:,:) = M_2DWToDLKPlane * squeeze(results.sliced_ellipse_2DW(i,:,:));
-    
-        plot(ax_W, squeeze(results.sliced_ellipse_2DW(i,1,:)), ...
-            squeeze(results.sliced_ellipse_2DW(i,2,:)),...
-            'Color', rgb_ref_i,'LineWidth', 3); hold on
-        plot3(ax_dkl, squeeze(results.sliced_ellipse_dkl(i,1,:)), ...
-            squeeze(results.sliced_ellipse_dkl(i,2,:)), ...
-            0.*squeeze(results.sliced_ellipse_dkl(i,3,:)),...
-            'Color', rgb_ref_i,'LineWidth', 2); hold on
-    
-    end
-end
-%% determine MOCS trials
+%% save figures
 legend(ax_W, [f_W_1, f_W_2], ...
     {'The monitor''s gamut', ...
     'Corners'},...
@@ -664,7 +511,7 @@ if flag_save_data
     eval([whichCalFile(1:end-4), ' = struct();'])
     struct_temp = struct();
     % Open a MAT-file to save the variables
-    matfileName = 'Transformation_btw_color_spaces.mat';
+    matfileName = sprintf('Transformation_btw_color_spaces_%s.mat', calibration_date);
     outputName = fullfile(cal_path,matfileName);
     % Check if the file already exists
     fileExists = isfile(outputName);
@@ -699,9 +546,9 @@ end
 %% save the two transformation matrix to .csv files
 if flag_save_data
     file_output_path_M = {fullfile(cal_path, 'M_2DWToRGB'), ...
-                       fullfile(cal_path, 'M_RGBTo2DW'), ...
-                       fullfile(cal_path, 'M_2DWToDKL'), ...
-                       fullfile(cal_path, 'M_DKLTo2DW')};
+                          fullfile(cal_path, 'M_RGBTo2DW'), ...
+                          fullfile(cal_path, 'M_2DWToDKL'), ...
+                          fullfile(cal_path, 'M_DKLTo2DW')};
     % Ensure the output folder exists
     for i = 1:length(file_output_path_M)
         if ~exist(file_output_path_M{i}, 'dir')
@@ -709,13 +556,13 @@ if flag_save_data
         end
     end
     % Specify the filename
-    filename1 = sprintf('M_2DWToRGB_%s.csv', whichCalFile(1:13));
+    filename1 = sprintf('M_2DWToRGB_DELL_%s.csv', calibration_date);
     outputName1 = fullfile(file_output_path_M{1},filename1);
-    filename2 = sprintf('M_RGBTo2DW_%s.csv', whichCalFile(1:13));
+    filename2 = sprintf('M_RGBTo2DW_DELL_%s.csv', calibration_date);
     outputName2 = fullfile(file_output_path_M{2},filename2);
-    filename3 = sprintf('M_2DWToDKLPlane_%s.csv', whichCalFile(1:13));
+    filename3 = sprintf('M_2DWToDKLPlane_DELL_%s.csv', calibration_date);
     outputName3 = fullfile(file_output_path_M{3},filename3);
-    filename4 = sprintf('M_DKLPlaneTo2DW_%s.csv', whichCalFile(1:13));
+    filename4 = sprintf('M_DKLPlaneTo2DW_DELL_%s.csv', calibration_date);
     outputName4 = fullfile(file_output_path_M{4},filename4);
     % Save the matrix to a CSV file
     writematrix(round(M_2DWToRGB,8), outputName1);
