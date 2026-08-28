@@ -15,8 +15,8 @@ flag_addCIE_predictions = false;
 %'02242025': eLife paper
 %'10062025': first round of adaptation expt
 %'02012026': 3D data and 2nd round of adaptation expt
-calibration_date = '02242025';
-whichCalFile = sprintf('DELL_%s_texture_right.mat',calibration_date);%'DELL_02242025_texture_right.mat';
+calibration_date = '08272026';%'02242025'; '02012026'
+whichCalFile = sprintf('DELL_%s_texture_right.mat',calibration_date);
 whichCalNumber = 1;
 nDeviceBits = 14; %doesn't have to be the true color depth; we can go higher
 whichCones = 'ss2';
@@ -77,11 +77,12 @@ else
     T_xyz = 683*SplineCmf(S_xyzCIEPhys2,T_xyzCIEPhys2,Scolor);
 end
 T_Y = T_xyz(2,:);
+save(fullfile(pwd,'FilesFromPsychtoolbox','T_xyz_CIE1931.mat'),'T_xyz');
 SetSensorColorSpace(calObjXYZ,T_xyz,Scolor);
 
 % LMS <-> RGB
 M_RGBToLMS = T_cones*calObjXYZ.cal.P_device;
-M_LMSTORGB = inv(M_RGBToLMS);
+M_LMSToRGB = inv(M_RGBToLMS);
 
 % Compute ambient
 ambientLMS = SettingsToSensor(calObjCones,[0 0 0]');
@@ -90,6 +91,7 @@ ambientXYZ = SettingsToSensor(calObjXYZ,[0 0 0']');
 % output monitors 
 B_monitor = calObjXYZ.cal.P_device;
 %save(sprintf('B_monitor_dell_%s.mat', calibration_date), 'B_monitor', 'Scolor');
+%save(fullfile(pwd,'FilesFromPsychtoolbox','T_xyz_CIE1931.mat'),'T_xyz');
 
 %% Compute the background, taking quantization into account
 % The calculations here account for display quantization.
@@ -318,8 +320,8 @@ corner_theLMSExcitations_temp = arrayfun(@(idx) ContrastToExcitation(M_ConeIncTo
     M_DKLToConeInc*corner_DKLDir(idx,:)',bgLMS), 1:numCorners,'UniformOutput', false); %loop through the four corners
 corner_theLMSExcitations = cell2mat(corner_theLMSExcitations_temp);
 % we the LMS cone excitations, we can them multiply the transformation
-% matrix M_LMSTORGB. Note that we have to subtract the amblient LMS here
-corner_PointsRGB = M_LMSTORGB*(corner_theLMSExcitations - ambientLMS);
+% matrix M_LMSToRGB. Note that we have to subtract the amblient LMS here
+corner_PointsRGB = M_LMSToRGB*(corner_theLMSExcitations - ambientLMS);
 f_rgb_3 = plot3(ax_rgb, corner_PointsRGB(1,:), corner_PointsRGB(2,:),...
     corner_PointsRGB(3,:), 'o','MarkerFaceColor',[0.8,0.8,0.8],...
     'MarkerEdgeColor','k','lineWidth',2,'MarkerSize',10); 
@@ -403,7 +405,7 @@ if (numCorners == 4)
     %convert it back to RGB space
     ref_theLMSExcitations = arrayfun(@(idx) ContrastToExcitation(M_ConeIncToConeContrast*...
         M_DKLToConeInc*ref_dkl_ext(:,idx),bgLMS), 1:nRef,'UniformOutput', false); %loop through the four corners
-    ref_rgb = M_LMSTORGB*(cell2mat(ref_theLMSExcitations) - ambientLMS);
+    ref_rgb = M_LMSToRGB*(cell2mat(ref_theLMSExcitations) - ambientLMS);
     
     % add ref to the plots    
     if flag_addCIE_predictions; colors_W = [0,0,0]; marker_ref = '+'; ms_ref = 15; lw_ref = 1;
@@ -548,7 +550,9 @@ if flag_save_data
     file_output_path_M = {fullfile(cal_path, 'M_2DWToRGB'), ...
                           fullfile(cal_path, 'M_RGBTo2DW'), ...
                           fullfile(cal_path, 'M_2DWToDKL'), ...
-                          fullfile(cal_path, 'M_DKLTo2DW')};
+                          fullfile(cal_path, 'M_DKLTo2DW'), ...
+                          fullfile(cal_path, 'M_RGBToLMS'), ...
+                          fullfile(cal_path, 'M_LMSToRGB')};
     % Ensure the output folder exists
     for i = 1:length(file_output_path_M)
         if ~exist(file_output_path_M{i}, 'dir')
@@ -564,18 +568,24 @@ if flag_save_data
     outputName3 = fullfile(file_output_path_M{3},filename3);
     filename4 = sprintf('M_DKLPlaneTo2DW_DELL_%s.csv', calibration_date);
     outputName4 = fullfile(file_output_path_M{4},filename4);
+    filename5 = sprintf('M_RGBToLMS_DELL_%s.csv', calibration_date);
+    outputName5 = fullfile(file_output_path_M{5},filename5);
+    filename6 = sprintf('M_LMSToRGB_DELL_%s.csv', calibration_date);
+    outputName6 = fullfile(file_output_path_M{6},filename6);
     % Save the matrix to a CSV file
     writematrix(round(M_2DWToRGB,8), outputName1);
     writematrix(round(M_RGBTo2DW,8), outputName2);
     writematrix(round(M_2DWToDLKPlane,8), outputName3);
     writematrix(round(M_DKLPlaneTo2DW,8), outputName4);
+    writematrix(round(M_RGBToLMS,8), outputName5);
+    writematrix(round(M_LMSToRGB,8), outputName6);
 end
 
 %% save randomization indices
 if flag_addExpt_trials
     subjN = 3;
 
-    data_path = sprintf('/Volumes/T9/Aguirre-Brainard Lab Dropbox/Fangfang Hong/ELPS_data/2D_isoluminant_plane/sub%d', subjN);
+    data_path = sprintf('%s/4D_isoluminant_plane_eLife/sub%d', getpref('ColorEllipsoids','ELPSData'), subjN);
     data_file = fullfile(data_path, sprintf('Color_discrimination_2d_oddity_task_isoluminantPlane_AEPsych_sub%d.csv', subjN));
     dataTable = readtable(data_file);
 
@@ -602,8 +612,6 @@ if flag_addExpt_trials
     scatter3(ax_rgb, RGB_comp(:,1), RGB_comp(:,2), RGB_comp(:,3), 'o','MarkerFaceColor','none',...
         'MarkerEdgeColor','k');
 end
-
-
 
 
 
