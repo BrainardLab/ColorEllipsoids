@@ -53,6 +53,8 @@ gt_Wishart  = color_thres_data.get_data('model_pred_Wishart', dataset = 'Wishart
 gt_model = gt_Wishart.model
 gt_W = gt_Wishart.W_est
 gt_opt_params = gt_Wishart.opt_params
+# Use a tiny bandwidth to make smoothing of the simulated choice probability negligible.
+gt_opt_params['bandwidth'] = 1e-8
 
 #% simulate data
 # Define the boundaries for the reference stimuli

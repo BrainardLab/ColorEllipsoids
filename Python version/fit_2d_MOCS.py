@@ -64,6 +64,8 @@ gt_Wishart    = color_thres_data.get_data('model_pred_Wishart', dataset = 'Wisha
 gt_model      = gt_Wishart.model
 gt_W          = gt_Wishart.W_est
 gt_opt_params = gt_Wishart.opt_params
+# Use a tiny bandwidth to make smoothing of the simulated choice probability negligible.
+gt_opt_params['bandwidth'] = 1e-8
 
 # retrieve 2D grid
 gt_grid = color_thres_data.get_data('grid', dataset = 'Wishart_data') #in W unit
