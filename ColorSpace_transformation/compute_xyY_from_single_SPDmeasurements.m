@@ -143,7 +143,6 @@ end
 
 % Convenience handle for the Y (luminance) row of the XYZ sensitivity matrix
 T_Y = T_xyz(2,:);
-save(fullfile(pwd,'FilesFromPsychtoolbox','T_xyz_CIE1931.mat'),'T_xyz');
 
 % Set the XYZ sensor space so SettingsToSensor returns [X; Y; Z]
 SetSensorColorSpace(calObjXYZ,T_xyz,Scolor);

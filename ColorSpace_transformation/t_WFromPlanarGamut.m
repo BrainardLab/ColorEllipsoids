@@ -77,7 +77,6 @@ else
     T_xyz = 683*SplineCmf(S_xyzCIEPhys2,T_xyzCIEPhys2,Scolor);
 end
 T_Y = T_xyz(2,:);
-save(fullfile(pwd,'FilesFromPsychtoolbox','T_xyz_CIE1931.mat'),'T_xyz');
 SetSensorColorSpace(calObjXYZ,T_xyz,Scolor);
 
 % LMS <-> RGB
@@ -91,7 +90,6 @@ ambientXYZ = SettingsToSensor(calObjXYZ,[0 0 0']');
 % output monitors 
 B_monitor = calObjXYZ.cal.P_device;
 %save(sprintf('B_monitor_dell_%s.mat', calibration_date), 'B_monitor', 'Scolor');
-%save(fullfile(pwd,'FilesFromPsychtoolbox','T_xyz_CIE1931.mat'),'T_xyz');
 
 %% Compute the background, taking quantization into account
 % The calculations here account for display quantization.
