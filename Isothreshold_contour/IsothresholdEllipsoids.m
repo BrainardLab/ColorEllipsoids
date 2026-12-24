@@ -26,7 +26,7 @@ T_xyz = SplineCmf(S_xyzCIEPhys2,T_xyzCIEPhys2,S);
 M_LMSToXYZ = ((param.T_cones)'\(T_xyz)')';
 param.M_LMSToXYZ = M_LMSToXYZ;
 %T_xyz = (param.M_LMSToXYZ * param.T_cones)'
-% save('M_LMSToXYZ.mat','M_LMSToXYZ');
+% save('M_LMSToXYZCIEPhys.mat','M_LMSToXYZ');
 
 %% Initialize reference stimuli within a RGB cube
 % define a 5 x 5 x 5 grid of RGB values as reference stimuli

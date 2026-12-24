@@ -26,7 +26,7 @@ T_xyz = SplineCmf(S_xyzCIEPhys2,T_xyzCIEPhys2,S);
 M_LMSToXYZ = ((param.T_cones)'\(T_xyz)')';
 param.M_LMSToXYZ = M_LMSToXYZ;
 %T_xyz = (param.M_LMSToXYZ * param.T_cones)'
-% save('M_LMSToXYZ.mat','M_LMSToXYZ');
+% save('M_LMSToXYZCIEPhys.mat','M_LMSToXYZ');
 
 %% First create a cube and select the RG, the RB and the GB planes
 %discretize RGB values
