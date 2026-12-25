@@ -15,12 +15,15 @@ function calXforms = ComputeCalMatrices(calDate, varargin)
 %
 %    For the default calibration that is, e.g., Output_02012026_texture_right.
 %
-%    The calculations are those of two existing scripts, gathered here so
-%    that they run from a date and need no editing:
+%    The calculations are those of three existing scripts, gathered here
+%    so that they run from a date and need no editing:
 %       t_WFromPlanarGamut.m          - isoluminant plane ("2DW"), DKL, LMS
 %       extract_LSisolating_planes.m  - L-S isolating plane ("LSPlane")
-%    Those scripts are left as they were; they also make the figures,
-%    which this function does not.
+%       ComputeTransformMatrices.m    - XYZ; distributed with the published
+%                                       2D (02242025) data set, not in this
+%                                       repository
+%    Those scripts are left as they were; the first two also make the
+%    figures, which this function does not.
 %
 %    Files written, where <tag> is DELL_<calDate>:
 %       M_RGBToLMS_<tag>.csv        linear RGB -> LMS cone excitations
@@ -33,13 +36,22 @@ function calXforms = ComputeCalMatrices(calDate, varargin)
 %       M_2DWToDKLPlane_<tag>.csv   and back
 %       M_LSPlaneToRGB_<tag>.csv    L-S isolating plane [w1 w2 1]' -> linear RGB
 %       M_RGBToLSPlane_<tag>.csv    and back
+%       M_RGBToXYZ1931_<tag>.csv    linear RGB -> CIE 1931 XYZ, Y in cd/m2
+%       M_XYZ1931ToRGB_<tag>.csv    and back
+%       M_LMSToXYZ1931_<tag>.csv    LMS -> CIE 1931 XYZ, for lights this
+%       M_XYZ1931ToLMS_<tag>.csv    monitor can make; and back
+%       M_RGBToXYZCIEPhys_<tag>.csv the same four for the CIE physiologically
+%       M_XYZCIEPhysToRGB_<tag>.csv relevant 2 degree XYZ (T_xyzCIEPhys2),
+%       M_LMSToXYZCIEPhys_<tag>.csv Y in cd/m2.  The published 2D set calls
+%       M_XYZCIEPhysToLMS_<tag>.csv this observer "XYZCIEPhys".
 %       B_monitor_dell_<calDate>.mat
 %                                   B_monitor (primary spectra, one per
 %                                   column) and Scolor (wavelength sampling)
 %       Transformation_btw_color_spaces_<calDate>.mat
 %                                   one struct, named after the calibration
 %                                   file, holding every quantity computed
-%                                   here (field LSPlane has the L-S plane)
+%                                   here (fields LSPlane and XYZ have the
+%                                   L-S plane and the XYZ matrices)
 %
 %    "2DW" always means the isoluminant plane through the monitor gray
 %    point, with w1 and w2 running over [-1,1] within the gamut.  The plane
@@ -56,10 +68,20 @@ function calXforms = ComputeCalMatrices(calDate, varargin)
 %                      this sense.
 %       Background     Linear RGB [0.5 0.5 0.5]', after quantization to
 %                      the bit depth used here (14 bits).
-%       Ambient        M_RGBToLMS and M_LMSToRGB do not include the ambient
-%                      term.  Excitations are M_RGBToLMS*rgb + ambientLMS;
-%                      ambientLMS is in the .mat file.
-%       CSV precision  Rounded to 8 decimal places.
+%       Ambient        The matrices from RGB do not include the ambient
+%                      term.  Excitations are M_RGBToLMS*rgb + ambientLMS,
+%                      and likewise for XYZ.  ambientLMS and ambientXYZ
+%                      (the latter for the CIEPhys observer) are in the
+%                      .mat file.
+%       XYZ            The LMS <-> XYZ matrices go through the monitor
+%                      primaries (M_LMSToXYZ = M_RGBToXYZ*M_LMSToRGB), so
+%                      they are exact for lights the monitor can make. For
+%                      1931 they are not a fixed property of the observer.
+%       CSV precision  Rounded to 8 decimal places, as the existing files
+%                      are, except the XYZ matrices.  Those are written
+%                      unrounded (15 significant digits), as in the
+%                      published set, because the matrices from XYZ have
+%                      entries as small as 5e-5.
 %
 % Inputs:
 %    calDate        - Calibration date as 'MMDDYYYY', e.g. '02012026'.
@@ -94,6 +116,7 @@ function calXforms = ComputeCalMatrices(calDate, varargin)
 % History:
 %    12/25/26  dhb, claude  Wrote it from t_WFromPlanarGamut.m and
 %                           extract_LSisolating_planes.m.
+%    12/25/26  dhb, claude  Add the XYZ matrices, 1931 and CIEPhys.
 
 %% Parse input
 p = inputParser;
@@ -210,6 +233,7 @@ fprintf('ComputeCalMatrices: %s, measured %s\n', calFileBase, char(recordedDate,
 record = localIsoluminantPlane(cal, calDate, calFileBase);
 record.LSPlane = localLSPlane(record.bgLMS, record.ambientLMS, ...
     record.M_RGBToLMS, record.M_LMSToRGB);
+record.XYZ = localXYZ(record.B_monitor, record.Scolor, record.T_xyz, record.M_LMSToRGB);
 record.provenance = struct( ...
     'madeBy', mfilename, ...
     'madeOn', char(datetime('now'), 'yyyy-MM-dd HH:mm:ss'), ...
@@ -218,19 +242,29 @@ record.provenance = struct( ...
     'whichCal', whichCal, ...
     'calMeasuredOn', char(recordedDate, 'dd-MMM-yyyy'));
 
-%% The files, in one list: name, and the matrix that goes in it
+%% The files, in one list: name, the matrix that goes in it, and the
+% number of decimal places to round to ([] means write it unrounded)
 fileTag = sprintf('%s_%s', monitorName, dateTag);
+nDecimals = 8;
 csvFiles = { ...
-    sprintf('M_RGBToLMS_%s.csv', fileTag),       record.M_RGBToLMS; ...
-    sprintf('M_LMSToRGB_%s.csv', fileTag),       record.M_LMSToRGB; ...
-    sprintf('M_ConeIncToDKL_%s.csv', fileTag),   record.M_ConeIncToDKL; ...
-    sprintf('M_DKLToConeInc_%s.csv', fileTag),   record.M_DKLToConeInc; ...
-    sprintf('M_2DWToRGB_%s.csv', fileTag),       record.M_2DWToRGB; ...
-    sprintf('M_RGBTo2DW_%s.csv', fileTag),       record.M_RGBTo2DW; ...
-    sprintf('M_DKLPlaneTo2DW_%s.csv', fileTag),  record.M_DKLPlaneTo2DW; ...
-    sprintf('M_2DWToDKLPlane_%s.csv', fileTag),  record.M_2DWToDKLPlane; ...
-    sprintf('M_LSPlaneToRGB_%s.csv', fileTag),   record.LSPlane.M_LSPlaneToRGB; ...
-    sprintf('M_RGBToLSPlane_%s.csv', fileTag),   record.LSPlane.M_RGBToLSPlane};
+    sprintf('M_RGBToLMS_%s.csv', fileTag),       record.M_RGBToLMS,            nDecimals; ...
+    sprintf('M_LMSToRGB_%s.csv', fileTag),       record.M_LMSToRGB,            nDecimals; ...
+    sprintf('M_ConeIncToDKL_%s.csv', fileTag),   record.M_ConeIncToDKL,        nDecimals; ...
+    sprintf('M_DKLToConeInc_%s.csv', fileTag),   record.M_DKLToConeInc,        nDecimals; ...
+    sprintf('M_2DWToRGB_%s.csv', fileTag),       record.M_2DWToRGB,            nDecimals; ...
+    sprintf('M_RGBTo2DW_%s.csv', fileTag),       record.M_RGBTo2DW,            nDecimals; ...
+    sprintf('M_DKLPlaneTo2DW_%s.csv', fileTag),  record.M_DKLPlaneTo2DW,       nDecimals; ...
+    sprintf('M_2DWToDKLPlane_%s.csv', fileTag),  record.M_2DWToDKLPlane,       nDecimals; ...
+    sprintf('M_LSPlaneToRGB_%s.csv', fileTag),   record.LSPlane.M_LSPlaneToRGB, nDecimals; ...
+    sprintf('M_RGBToLSPlane_%s.csv', fileTag),   record.LSPlane.M_RGBToLSPlane, nDecimals; ...
+    sprintf('M_RGBToXYZ1931_%s.csv', fileTag),   record.XYZ.M_RGBToXYZ1931,    []; ...
+    sprintf('M_XYZ1931ToRGB_%s.csv', fileTag),   record.XYZ.M_XYZ1931ToRGB,    []; ...
+    sprintf('M_LMSToXYZ1931_%s.csv', fileTag),   record.XYZ.M_LMSToXYZ1931,    []; ...
+    sprintf('M_XYZ1931ToLMS_%s.csv', fileTag),   record.XYZ.M_XYZ1931ToLMS,    []; ...
+    sprintf('M_RGBToXYZCIEPhys_%s.csv', fileTag),   record.XYZ.M_RGBToXYZCIEPhys,    []; ...
+    sprintf('M_XYZCIEPhysToRGB_%s.csv', fileTag),   record.XYZ.M_XYZCIEPhysToRGB,    []; ...
+    sprintf('M_LMSToXYZCIEPhys_%s.csv', fileTag),   record.XYZ.M_LMSToXYZCIEPhys,    []; ...
+    sprintf('M_XYZCIEPhysToLMS_%s.csv', fileTag),   record.XYZ.M_XYZCIEPhysToLMS,    []};
 bMonitorFile = sprintf('B_monitor_%s_%s.mat', lower(monitorName), dateTag);
 recordFile = sprintf('Transformation_btw_color_spaces_%s.mat', dateTag);
 
@@ -246,7 +280,11 @@ if (saveOutput)
 
     % The matrices
     for ii = 1:size(csvFiles,1)
-        writematrix(round(csvFiles{ii,2},8), fullfile(outputDateDir, csvFiles{ii,1}));
+        if (isempty(csvFiles{ii,3}))
+            writematrix(csvFiles{ii,2}, fullfile(outputDateDir, csvFiles{ii,1}));
+        else
+            writematrix(round(csvFiles{ii,2},csvFiles{ii,3}), fullfile(outputDateDir, csvFiles{ii,1}));
+        end
     end
 
     % Monitor primaries.  Same file and variable names that
@@ -286,6 +324,14 @@ calXforms.M_DKLPlaneTo2DW = record.M_DKLPlaneTo2DW;
 calXforms.M_2DWToDKLPlane = record.M_2DWToDKLPlane;
 calXforms.M_LSPlaneToRGB = record.LSPlane.M_LSPlaneToRGB;
 calXforms.M_RGBToLSPlane = record.LSPlane.M_RGBToLSPlane;
+calXforms.M_RGBToXYZ1931 = record.XYZ.M_RGBToXYZ1931;
+calXforms.M_XYZ1931ToRGB = record.XYZ.M_XYZ1931ToRGB;
+calXforms.M_LMSToXYZ1931 = record.XYZ.M_LMSToXYZ1931;
+calXforms.M_XYZ1931ToLMS = record.XYZ.M_XYZ1931ToLMS;
+calXforms.M_RGBToXYZCIEPhys = record.XYZ.M_RGBToXYZCIEPhys;
+calXforms.M_XYZCIEPhysToRGB = record.XYZ.M_XYZCIEPhysToRGB;
+calXforms.M_LMSToXYZCIEPhys = record.XYZ.M_LMSToXYZCIEPhys;
+calXforms.M_XYZCIEPhysToLMS = record.XYZ.M_XYZCIEPhysToLMS;
 calXforms.B_monitor = record.B_monitor;
 calXforms.Scolor = record.Scolor;
 calXforms.record = record;
@@ -690,5 +736,50 @@ LSPlane = struct( ...
     'e2', e2, ...
     'M_LSPlaneToRGB', M_LSPlaneToRGB, ...
     'M_RGBToLSPlane', M_RGBToLSPlane);
+
+end
+
+%% localXYZ
+function XYZ = localXYZ(B_monitor, Scolor, T_xyzCIEPhys, M_LMSToRGB)
+% The calculation of ComputeTransformMatrices.m, the script distributed
+% with the published 2D data set: matrices to and from XYZ, for the CIE
+% 1931 observer and for the CIE physiologically relevant 2 degree observer
+% (T_xyzCIEPhys2; "CIEPhys" in the file names, "2015" in the published set).
+%
+% Both sets of color matching functions are scaled by 683, so that Y is in
+% cd/m2 when B_monitor is in the units of the calibration.
+%
+% T_xyzCIEPhys is passed in. It is the T_xyz of localIsoluminantPlane, so the
+% Y row of M_RGBToXYZCIEPhys is the luminance that defines the isoluminant
+% plane.
+
+% CIE 1931
+xyz1931Data = load('T_xyz1931');
+T_xyz1931 = SplineCmf(xyz1931Data.S_xyz1931,683*xyz1931Data.T_xyz1931,Scolor);
+M_RGBToXYZ1931 = T_xyz1931*B_monitor;
+M_XYZ1931ToRGB = inv(M_RGBToXYZ1931);
+
+% CIE physiologically relevant
+M_RGBToXYZCIEPhys = T_xyzCIEPhys*B_monitor;
+M_XYZCIEPhysToRGB = inv(M_RGBToXYZCIEPhys);
+
+% LMS <-> XYZ. These go through the monitor primaries, so they are exact
+% for lights the monitor can make.
+M_LMSToXYZ1931 = M_RGBToXYZ1931*M_LMSToRGB;
+M_XYZ1931ToLMS = inv(M_LMSToXYZ1931);
+M_LMSToXYZCIEPhys = M_RGBToXYZCIEPhys*M_LMSToRGB;
+M_XYZCIEPhysToLMS = inv(M_LMSToXYZCIEPhys);
+
+XYZ = struct( ...
+    'T_xyz1931', T_xyz1931, ...
+    'T_xyzCIEPhys', T_xyzCIEPhys, ...
+    'M_RGBToXYZ1931', M_RGBToXYZ1931, ...
+    'M_XYZ1931ToRGB', M_XYZ1931ToRGB, ...
+    'M_LMSToXYZ1931', M_LMSToXYZ1931, ...
+    'M_XYZ1931ToLMS', M_XYZ1931ToLMS, ...
+    'M_RGBToXYZCIEPhys', M_RGBToXYZCIEPhys, ...
+    'M_XYZCIEPhysToRGB', M_XYZCIEPhysToRGB, ...
+    'M_LMSToXYZCIEPhys', M_LMSToXYZCIEPhys, ...
+    'M_XYZCIEPhysToLMS', M_XYZCIEPhysToLMS);
 
 end
