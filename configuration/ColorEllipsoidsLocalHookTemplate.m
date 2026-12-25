@@ -53,5 +53,9 @@ setpref(projectName,'ELPSAnalysis',fullfile(baseDir,'ELPS_analysis'));
 % ELPS materials.
 setpref(projectName,'ELPSMaterials',fullfile(baseDir,'ELPS_materials'));
 
+% Output folder for the transformation matrices derived from a calibration.
+% Every file written there has the calibration date in its name.
+setpref(projectName,'CalMatricesOutputDir',fullfile(baseDir,'ELPS_materials','CalMatricesOutputDir'));
+
 
 
